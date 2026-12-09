@@ -6589,6 +6589,76 @@ let passwordRecoveryInProgress =
 
 
 /*
+   Onthouden dat we in een
+   wachtwoord-herstel zitten, ook als
+   de pagina tussendoor herlaadt
+   (bv. wanneer de app de eerste keer
+   in een browser opent en de
+   offline-functie zichzelf installeert
+   en de pagina één keer ververst).
+   Zonder dit vergat de app de reset
+   en toonde ze de aanmeldpagina.
+*/
+
+function bewaarHerstelStatus(actief) {
+
+  try {
+
+    if (actief) {
+
+      sessionStorage.setItem(
+        "achel-recovery",
+        "1"
+      );
+
+    } else {
+
+      sessionStorage.removeItem(
+        "achel-recovery"
+      );
+
+    }
+
+  } catch (e) {
+    /* niets */
+  }
+
+}
+
+
+function herstelStatusBewaard() {
+
+  try {
+
+    return sessionStorage.getItem(
+      "achel-recovery"
+    ) === "1";
+
+  } catch (e) {
+
+    return false;
+
+  }
+
+}
+
+
+const herstelUitVorigeLading =
+  herstelStatusBewaard();
+
+
+if (
+  passwordRecoveryInProgress ||
+  herstelUitVorigeLading
+) {
+
+  passwordRecoveryInProgress =
+    true;
+
+}
+
+
+/*
    NIEUW: token_hash in de adresbalk
    (via ?token_hash=...&type=recovery).
 
@@ -6649,6 +6719,10 @@ supabaseClient.auth.onAuthStateChange(
 
       passwordRecoveryInProgress =
         true;
+
+      bewaarHerstelStatus(
+        true
+      );
 
 
       document
@@ -6779,6 +6853,10 @@ async function confirmPasswordRecoveryLink() {
     passwordRecoveryInProgress =
       false;
 
+    bewaarHerstelStatus(
+      false
+    );
+
 
     switchLoginMode(
       "reset"
@@ -6799,6 +6877,117 @@ async function confirmPasswordRecoveryLink() {
   }
 
 
+  bewaarHerstelStatus(
+    true
+  );
+
+
+  /* De eenmalige code is nu
+     gebruikt: uit de adresbalk
+     halen, zodat een herlaadbeurt
+     ze niet opnieuw probeert. */
+  try {
+
+    window.history.replaceState(
+      null,
+      "",
+      window.location.pathname
+    );
+
+  } catch (e) {
+    /* niets */
+  }
+
+
+  switchLoginMode(
+    "newPassword"
+  );
+
+}
+
+
+/* ===============================
+   RESET HERVATTEN NA HERLADEN
+   De link was al bevestigd, maar de
+   pagina werd tussendoor ververst:
+   meteen terug naar "nieuw
+   wachtwoord kiezen".
+================================ */
+
+async function hervatWachtwoordHerstel() {
+
+  const {
+    data
+  } =
+    await supabaseClient
+      .auth
+      .getSession();
+
+
+  if (
+    !data?.session?.user
+  ) {
+
+    /* Geen herstel-sessie meer:
+       gewoon normaal verder. */
+    passwordRecoveryInProgress =
+      false;
+
+    bewaarHerstelStatus(
+      false
+    );
+
+    bewaarHerstelStatus(
+      false
+    );
+
+    checkExistingSession();
+
+    return;
+
+  }
+
+
+  document
+    .getElementById(
+      "bootLoading"
+    )
+    ?.classList
+    .add(
+      "hidden"
+    );
+
+
+  document
+    .getElementById(
+      "appMain"
+    )
+    ?.classList
+    .add(
+      "hidden"
+    );
+
+
+  document
+    .getElementById(
+      "pendingApprovalScreen"
+    )
+    ?.classList
+    .add(
+      "hidden"
+    );
+
+
+  document
+    .getElementById(
+      "loginScreen"
+    )
+    ?.classList
+    .remove(
+      "hidden"
+    );
+
+
   switchLoginMode(
     "newPassword"
   );
@@ -6813,6 +7002,15 @@ if (
 ) {
 
   confirmPasswordRecoveryLink();
+
+} else if (
+  herstelUitVorigeLading &&
+  !window.location.hash.includes(
+    "type=recovery"
+  )
+) {
+
+  hervatWachtwoordHerstel();
 
 }
 
@@ -7193,6 +7391,23 @@ const ALLOWED_REGISTER_DOMAIN =
 function switchLoginMode(
   mode
 ) {
+
+  /* Wie de reset verlaat (terug naar
+     inloggen e.d.), zit niet langer
+     in een wachtwoord-herstel. */
+  if (
+    mode !==
+    "newPassword"
+  ) {
+
+    passwordRecoveryInProgress =
+      false;
+
+    bewaarHerstelStatus(
+      false
+    );
+
+  }
 
   const modes = {
 
@@ -7700,6 +7915,10 @@ async function submitNewPassword() {
 
   passwordRecoveryInProgress =
     false;
+
+  bewaarHerstelStatus(
+    false
+  );
 
 
   document
@@ -8491,6 +8710,10 @@ async function logoutUser() {
 
   passwordRecoveryInProgress =
     false;
+
+  bewaarHerstelStatus(
+    false
+  );
 
 
   document
@@ -17655,6 +17878,18 @@ if (
     .addEventListener(
       "controllerchange",
       () => {
+
+        /* Niet herladen tijdens een
+           wachtwoord-reset: anders gaat
+           de reset verloren. */
+        if (
+          passwordRecoveryInProgress
+        ) {
+
+          return;
+
+        }
+
 
         if (
           sessionStorage.getItem(
